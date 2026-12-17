@@ -1,0 +1,7 @@
+pandas
+openpyxl
+pyautogui
+Pillow
+pywin32
+uiautomation
+python-dotenv

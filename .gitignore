@@ -1,0 +1,14 @@
+# Planilhas geradas pelo extrair_grupo.py (telefones de outras pessoas)
+grupos/
+
+# Histórico de envios por número, gerado pelo disparo_desktop.py
+envios/
+
+# Arquivos temporários do Python
+__pycache__/
+
+# Arquivo temporário que o Excel cria com a planilha aberta
+~$*.xlsx
+
+# Configuração deste computador (o modelo é o .env.example)
+.env
