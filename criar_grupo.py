@@ -19,8 +19,8 @@ import uiautomation as uia
 import win32con
 import win32gui
 
-from disparo_desktop import PASTA, limpar_telefone
-from extrair_grupo import ESPERA_TELA, MARCAS_INVISIVEIS, TELEFONE_BR, TELEFONE_FORA, TENTATIVAS, clicar, papel
+from disparo_desktop import MARCAS_INVISIVEIS, PASTA, limpar_telefone
+from extrair_grupo import ESPERA_TELA, TELEFONE_BR, TELEFONE_FORA, TENTATIVAS, clicar, papel
 
 PASTAS_PLANILHAS = ("", "grupos", "envios")  # onde o robô procura a planilha
 LIMITE_GRUPO = 1023     # o WhatsApp aceita 1024 pessoas por grupo, contando você

@@ -18,7 +18,7 @@ import win32con
 import win32gui
 from openpyxl import Workbook
 
-from disparo_desktop import PASTA, limpar_telefone, nome_arquivo
+from disparo_desktop import MARCAS_INVISIVEIS, PASTA, limpar_telefone, nome_arquivo
 
 PASTA_GRUPOS = os.path.join(PASTA, "grupos")
 ESPERA_TELA = 2.5   # segundos para o painel ou a lista abrir
@@ -35,7 +35,6 @@ BOTAO_FECHAR = r"Fechar"
 # Telefone brasileiro sozinho no texto: +55 41 99999-9999
 TELEFONE_BR = re.compile(r"\+55\s?\(?\d{2}\)?\s?\d{4,5}[-\s\u2010-\u2015]?\d{4}")
 TELEFONE_FORA = re.compile(r"\+(?!55)\d[\d\s()\-\u2010-\u2015]{6,}\d")
-MARCAS_INVISIVEIS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 class ErroExtracao(Exception):

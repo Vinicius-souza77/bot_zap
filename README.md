@@ -10,6 +10,8 @@ Abra com dois cliques: **ABRIR ROBO.bat**
 
 Não use o computador durante o envio. Para parar no meio, jogue o mouse no canto da tela.
 
+Antes de cada envio, o robô confere se a conversa certa abriu. Se não abriu, ele pula a pessoa e avisa.
+
 ## Para pegar os números de um grupo
 
 1. Abra o grupo no WhatsApp.

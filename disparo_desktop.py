@@ -8,6 +8,7 @@ from io import BytesIO
 
 import pandas as pd
 import pyautogui
+import uiautomation as uia
 import win32clipboard
 import win32gui
 from dotenv import dotenv_values
@@ -69,6 +70,12 @@ PAUSA_ENTRE_ENVIOS = _segundos("PAUSA_ENTRE_ENVIOS", 5)
 # Nome dado aos envios feitos antes do controle por campanha (19 a 21/05/2026).
 CAMPANHA_LEGADO = "campanha_maio_2026"
 NUMERO_LEGADO = "numero nao informado"
+
+# Trava: o robô só aperta Enter depois de ver a mensagem no campo da conversa certa.
+CAMPO_MENSAGEM = "Digite uma mensagem"  # o WhatsApp completa com "para Fulano"
+LIMITE_CONVERSA = 20    # segundos a mais, no máximo, para a conversa abrir
+LIMITE_CONFERENCIA = 8  # segundos, no máximo, para as outras conferências
+MARCAS_INVISIVEIS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 pyautogui.FAILSAFE = True  # jogar o mouse num canto da tela interrompe o robô
 
@@ -277,31 +284,123 @@ def titulo_janela_ativa():
     return win32gui.GetWindowText(win32gui.GetForegroundWindow())
 
 
+# ---------- Trava: conferir a tela antes do Enter ----------
+
+class ParadaSegura(Exception):
+    """Algo saiu do esperado e continuar poderia mandar a mensagem errada."""
+
+
+def ler_campos():
+    """Lista (nome, conteúdo) dos campos de texto do WhatsApp. Só lê. None se não conseguir."""
+    for _ in range(3):
+        try:
+            janela = uia.WindowControl(searchDepth=1, ClassName="WinUIDesktopWin32WindowClass",
+                                       RegexName=".*WhatsApp.*")
+            pagina = janela.DocumentControl(AutomationId="RootWebArea")
+            if not janela.Exists(1) or not pagina.Exists(2):
+                return None
+            campos = []
+            for controle, _nivel in uia.WalkControl(pagina):
+                if controle.ControlTypeName == "EditControl":
+                    padrao = controle.GetPattern(uia.PatternId.ValuePattern)
+                    nome = MARCAS_INVISIVEIS.sub("", controle.Name or "").strip()
+                    campos.append((nome, (padrao.Value or "") if padrao else ""))
+            return campos
+        except Exception:
+            time.sleep(0.3)  # a tela mudou no meio da leitura
+    return None
+
+
+def mesmo_texto(a, b):
+    """Compara só letras e números: o WhatsApp muda espaços, quebras de linha e emojis."""
+    def limpar(texto):
+        return re.sub(r"[\W_]+", "", texto) or texto.strip()
+    return limpar(a) == limpar(b)
+
+
+def conversa_com_texto(mensagem):
+    """O campo da conversa aberta, se a mensagem estiver escrita nele. Senão, None."""
+    for nome, conteudo in ler_campos() or []:
+        if nome.startswith(CAMPO_MENSAGEM) and mesmo_texto(conteudo, mensagem):
+            return nome, conteudo
+    return None
+
+
+def esperar(condicao, segundos):
+    """Repete a conferência até dar certo ou o tempo acabar."""
+    limite = time.time() + segundos
+    while True:
+        resultado = condicao()
+        if resultado or time.time() >= limite:
+            return resultado
+        time.sleep(0.5)
+
+
+def whatsapp_na_frente():
+    return "whatsapp" in titulo_janela_ativa().lower()
+
+
 # ---------- Envio ----------
 
+def colocar_foto(campo, mensagem, caminho_imagem):
+    """Troca o texto da conversa, já conferida, pela foto com o texto na legenda."""
+    pyautogui.hotkey("ctrl", "a")
+    pyautogui.press("delete")
+    if not esperar(lambda: (campo, "") in [(n, c.strip()) for n, c in ler_campos() or []], LIMITE_CONFERENCIA):
+        raise ParadaSegura("o texto não saiu do campo para dar lugar à foto.")
+
+    copiar_imagem(caminho_imagem)
+    if not whatsapp_na_frente():
+        raise ParadaSegura("outra janela entrou na frente do WhatsApp.")
+    pyautogui.hotkey("ctrl", "v")  # cola a foto: abre a prévia com o campo de legenda
+    time.sleep(ESPERA_IMAGEM)
+
+    copiar_texto(mensagem)
+    if not whatsapp_na_frente():
+        raise ParadaSegura("outra janela entrou na frente do WhatsApp.")
+    pyautogui.hotkey("ctrl", "v")  # cola o texto na legenda
+
+    def texto_na_legenda():
+        # Se o texto caiu no campo da conversa, e não na legenda, a foto não abriu.
+        return any(nome != campo and mesmo_texto(conteudo, mensagem) for nome, conteudo in ler_campos() or [])
+    if not esperar(texto_na_legenda, LIMITE_CONFERENCIA):
+        raise ParadaSegura("não vi a foto aberta com o texto na legenda.")
+
+
 def enviar(telefone, mensagem, caminho_imagem):
-    """Abre o chat no WhatsApp Desktop e envia. Devolve False se outra janela estava na frente."""
-    if caminho_imagem:
-        link = f"whatsapp://send?phone={telefone}"
-    else:
-        link = f"whatsapp://send?phone={telefone}&text={urllib.parse.quote(mensagem)}"
-    webbrowser.open(link)
+    """Envia para uma pessoa. Devolve None se a mensagem saiu, ou o motivo se não saiu.
+
+    O link já abre a conversa com a mensagem escrita. Ver esse texto no campo é a prova
+    de que a conversa certa abriu, por isso ele é usado também quando há foto.
+    """
+    antes = conversa_com_texto(mensagem)  # sobra de uma conversa anterior não vale como prova
+    webbrowser.open(f"whatsapp://send?phone={telefone}&text={urllib.parse.quote(mensagem)}")
     time.sleep(ESPERA_ABRIR_CHAT)
 
-    if "whatsapp" not in titulo_janela_ativa().lower():
-        return False
-
+    def conversa_certa():
+        conversa = conversa_com_texto(mensagem)
+        return conversa if conversa != antes else None
+    conversa = esperar(conversa_certa, LIMITE_CONVERSA)
+    if not conversa:
+        return "a conversa não abriu com a mensagem (número sem WhatsApp, rascunho antigo ou WhatsApp lento)"
     if caminho_imagem:
-        copiar_imagem(caminho_imagem)
-        pyautogui.hotkey("ctrl", "v")  # cola a foto: abre a prévia com o campo de legenda
-        time.sleep(ESPERA_IMAGEM)
-        if mensagem:
-            copiar_texto(mensagem)
-            pyautogui.hotkey("ctrl", "v")  # cola o texto na legenda
-            time.sleep(1)
+        if not whatsapp_na_frente():
+            return "a janela na frente não era o WhatsApp"
+        colocar_foto(conversa[0], mensagem, caminho_imagem)
+    if not whatsapp_na_frente():
+        if caminho_imagem:
+            raise ParadaSegura("outra janela entrou na frente do WhatsApp.")
+        return "a janela na frente não era o WhatsApp"
 
     pyautogui.press("enter")
-    return True
+
+    def saiu():
+        campos = ler_campos()
+        return campos is not None and not any(mesmo_texto(conteudo, mensagem) for _, conteudo in campos)
+    if not esperar(saiu, LIMITE_CONFERENCIA):
+        raise ParadaSegura("apertei Enter, mas não vi a mensagem sair do campo. "
+                           "Veja no WhatsApp se esta pessoa recebeu.")
+    return None
 
 
 def carregar_imagem():
@@ -401,20 +500,25 @@ def enviar_fila(fila, caminho_imagem):
     print("Para parar no meio: jogue o mouse no canto da tela.\n")
     time.sleep(8)
 
-    enviados = falhas = falhas_seguidas = 0
+    enviados = falhas_seguidas = 0
     for nome, telefone in fila:
         contato = nome or "contato sem nome"
-        if enviar(telefone, montar_mensagem(nome), caminho_imagem):
+        try:
+            motivo = enviar(telefone, montar_mensagem(nome), caminho_imagem)
+        except ParadaSegura as parada:
+            print(f"PAREI em {contato} ({telefone}): {parada}")
+            print("Esta pessoa NÃO foi marcada como enviada. Confira a conversa no WhatsApp antes de continuar.")
+            break
+        if not motivo:
             registrar_envio(telefone, nome)
             enviados += 1
             falhas_seguidas = 0
             print(f"[{enviados}/{len(fila)}] Enviado para {contato} ({telefone})")
         else:
-            falhas += 1
             falhas_seguidas += 1
-            print(f"NÃO enviado para {contato} ({telefone}): a janela na frente não era o WhatsApp.")
+            print(f"NÃO enviado para {contato} ({telefone}): {motivo}.")
             if falhas_seguidas >= 3:
-                print("Três falhas seguidas. Parando para não digitar no programa errado.")
+                print("Três falhas seguidas. Parei por segurança. Veja se o WhatsApp está normal.")
                 break
         time.sleep(PAUSA_ENTRE_ENVIOS)  # pausa humana (gotejamento)
 
